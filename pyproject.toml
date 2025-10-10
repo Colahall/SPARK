@@ -1,0 +1,61 @@
+[project]
+name = "spark"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+authors = [
+  {name="Ayan Shafqat", email="ashafq@colahall.io"},
+]
+description = "SPARK: Signal Processing Algorithms, Routines, and Kernels"
+readme = "README.md"
+license-files =["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8.0",
+    "meson-python>=0.6.0",
+    "numpy>=2.2.0",
+    "scipy>=1.15.2",
+    "Cython>=3.0",
+    "ninja>=1.13.0",
+]
+[project.urls]
+Homepage = "https://github.com/Colahall/SPARK"
+Issues = "https://github.com/Colahall/SPARK/issues"
+[project.optional-dependencies]
+test = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "hypothesis>=6",
+]
+dev = [
+    "meson-python>=0.6.0",
+    "meson>=1.0.0",
+    "ninja",
+]
+doc = [
+    "sphinx>=7.2",
+    "myst-parser>=2.0",
+]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = "src"
+addopts = "-q --maxfail=1"
+
+[tool.coverage.run]
+branch = true
+source = ["spark"]
+
+[build-system]
+build-backend = "mesonpy"
+requires = [
+    "meson-python>=0.6.0",
+    "meson>=1.0.0",
+    "ninja",
+    "Cython>=3.0",
+]
+
+# [tool.uv.extra-build-dependencies]
+# spark = [
+#     "meson-python",
+#     "meson",
+#     "ninja",
+# ]
