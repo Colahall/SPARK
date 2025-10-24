@@ -1,4 +1,4 @@
-# SPARK: Signal Processing Algorithms, Routines, and Kernels
+# Colahall SPARK: Signal Processing Algorithms, Routines, and Kernels
 
 **SPARK** is a lightweight DSP library that combines **high-level math in
 Python** with **SIMD-optimized C kernels**. It’s designed for developers who
@@ -47,8 +47,8 @@ uv pip install -e ".[test]" --no-build-isolation
 
 ## License
 
-* **Python package (`spark`)**: GPL-3.0-or-later
-* **C core (`libspark`)**: MIT License
+* **Python package ([`spark`](https://github.com/Colahall/SPARK))**: GPL-3.0-or-later
+* **C core ([`libspark`](https://github.com/Colahall/libspark))**: MIT License
 
 This dual-licensing model ensures the core C kernels can be embedded widely,
 while the Python package remains open under GPL.
