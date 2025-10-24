@@ -188,6 +188,7 @@ def phasor(freq: float, n: int, phase0: float = 0.0) -> np.ndarray:
 def frequency_axis(
     f_min: float,
     f_max: float,
+    *,
     fs: float = 48000,
     num_points: int = 512,
     log_scale: bool = False,

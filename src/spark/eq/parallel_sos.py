@@ -5,7 +5,7 @@
 
 import numpy as np
 import numpy.typing as npt
-import scipy.signal as signal
+from scipy import signal
 
 
 def sos2rpk(sos: npt.NDArray) -> tuple[npt.NDArray, npt.NDArray, npt.ArrayLike]:
@@ -165,7 +165,7 @@ def rpk2sos(
     sos = []
 
     # Complex-conjugate pairs real quadratic sections (SOS)
-    for i in range(len(p)):
+    for i, _ in enumerate(p):
         if used[i]:
             continue
 

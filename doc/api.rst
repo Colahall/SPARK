@@ -6,12 +6,22 @@ API Reference
    :inherited-members:
    :show-inheritance:
 
-.. automodule:: spark.eq.parallel_sos
+.. automodule:: spark.eq
    :members:
    :inherited-members:
    :show-inheritance:
 
-.. automodule:: spark.libspark.cdll
+.. automodule:: spark.block
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+.. automodule:: spark.filters
+   :members:
+   :inherited-members:
+   :show-inheritance:
+
+.. automodule:: spark._libspark
    :members:
    :inherited-members:
    :show-inheritance:

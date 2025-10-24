@@ -7,13 +7,16 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 import sys, os
+from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.abspath("../src"))
 
+from spark import __version__, __author__, __copyright__
+
 project = 'SPARK'
-copyright = '2025, Colahall, LLC - All rights reserved'
-author = "Colahall, LLC."
-release = '0.1.0'
+copyright = __copyright__
+author =  __author__
+release = __version__
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
@@ -44,6 +47,16 @@ napoleon_numpy_docstring = True
 
 templates_path = ['_templates']
 exclude_patterns = []
+
+# A list of modules to be mocked by autodoc.
+# Create a mock object for _libspark
+mock_libspark = MagicMock()
+# Set the mock's version() method to return the *correct* version
+mock_libspark.version.return_value = __version__
+sys.modules["spark._libspark"] = mock_libspark
+
+# Other mock imports
+autodoc_mock_imports = ["_libspark", "spark._libspark"]
 
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output

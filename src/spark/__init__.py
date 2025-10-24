@@ -38,17 +38,10 @@ SPARK. If not, see <https://www.gnu.org/licenses/>.
 
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __author__ = "Ayan Shafqat <ashafq@colahall.io>"
 __license__ = "GPL-3.0-or-later"
 __copyright__ = "(c) Copyright 2025, Colahall, LLC. All rights reserved"
 
 from . import eq
 from .utils import db10, undb10, db20, undb20, nextpow2, phasor
-from . import _libspark
-from .block import Block
-from . import filters
-
-# Check version compatibility
-if not hasattr(_libspark, "version") or __version__ != _libspark.version():
-    raise RuntimeError("SPARK and libspark have different versions.")

@@ -2,22 +2,56 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Abstract base class to integrate with libspark"""
 
-import numpy as np
 from abc import ABC, abstractmethod
 from typing import Any
+import uuid
 
-from . import __version__
+import numpy as np
 
 from .export_utils import (
     format_c_code as _format_c_code,
     format_c_array as _format_c_array,
-    format_scalar as _format_scalar,
     emit_includes as _emit_includes,
     format_c_scalar_decl as _format_c_scalar_decl,
-    format_numeric_literal as _format_numeric_literal,
+    format_scalar as _format_scalar,
 )
 
+from . import __version__
+from . import _libspark
+
+# Check version compatibility
+if __version__ != _libspark.version():
+    raise RuntimeError(
+        f"SPARK and libspark have different versions. "
+        f"(SPARK {__version__}, libspark {_libspark.version()})"
+    )
+
 __all__ = ["Block"]
+
+
+def generate_unique_variable_name(prefix="v"):
+    """
+    Generate a guaranteed unique C-compatible variable name using base62 encoding.
+    Uses ~22 characters instead of 32 for the same entropy as a UUID.
+    """
+    # Base62 alphabet: a-z (26) + A-Z (26) + 0-9 (10) = 62 characters
+    # But we'll use lowercase only for case-insensitive uniqueness
+    # So effectively base36: a-z (26) + 0-9 (10) = 36 characters
+    base36_chars = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+    # Generate UUID and convert to integer (128 bits)
+    uuid_int = uuid.uuid4().int
+
+    # Convert to base36
+    if uuid_int == 0:
+        encoded = "0"
+    else:
+        encoded = ""
+        while uuid_int > 0:
+            uuid_int, remainder = divmod(uuid_int, 36)
+            encoded = base36_chars[remainder] + encoded
+
+    return f"{prefix}{encoded}"
 
 
 class Block(ABC):
@@ -26,7 +60,7 @@ class Block(ABC):
     system for exporting C header configurations.
     """
 
-    def __init__(self, name: str, ctype: str):
+    def __init__(self, ctype: str, name: str = ""):
         """
         Initialize the Block instance with a given name and data type.
 
@@ -38,6 +72,8 @@ class Block(ABC):
         ctype: str
             The type of the block as defined in libspark library
         """
+        if not name:
+            name = generate_unique_variable_name()
 
         if not name.isidentifier():
             raise ValueError(f"'{name}' is not a valid C identifier.")
@@ -72,7 +108,6 @@ class Block(ABC):
             A new NumPy array of the same shape as the input, containing
             the processed output audio.
         """
-        pass
 
     def add_config_item(
         self,
@@ -81,6 +116,7 @@ class Block(ABC):
         *,
         kind: str = "member",
         is_const: bool = False,
+        no_init: bool = False,
         align: int | None = None,
     ):
         """
@@ -113,6 +149,9 @@ class Block(ABC):
 
         align : Optional[int]
             Alignment value (in bytes) for emitted static buffers.
+
+        no_init : Optional[bool]
+            If True, the emitted buffer declaration will omit initialization.
         """
 
         # Handle include cases, which does not require a value
@@ -120,7 +159,7 @@ class Block(ABC):
             self._config_spec[name] = {"value": name, "kind": kind}
             return
 
-        spec = {"value": value, "kind": kind}
+        spec = {"value": value, "kind": kind, "no_init": no_init}
 
         if isinstance(value, np.ndarray):
             spec.update(
@@ -204,6 +243,7 @@ class Block(ABC):
                     const=bool(spec.get("is_const", False)),
                     align=spec.get("align", None),
                     name=buf_name,
+                    no_init=spec.get("no_init", False),
                 )
                 sections["buffers"].append(decl)
 
@@ -218,6 +258,7 @@ class Block(ABC):
                         const=bool(spec.get("is_const", False)),
                         align=spec.get("align", None),
                         name=buf_name,
+                        no_init=spec.get("no_init", False),
                     )
                 else:
                     # scalar buffer (rare, but supported)
@@ -241,11 +282,12 @@ class Block(ABC):
 
             if spec.get("vtype") == "ndarray":
                 c_value = (
-                    f"{self.name}_{key}_buffer"  # rule: point to the emitted buffer
+                    # rule: point to the emitted buffer
+                    f"{self.name}_{key}_buffer"
                 )
             elif spec.get("vtype") == "scalar":
                 v = spec["value"]
-                c_value = _format_numeric_literal(v)
+                c_value = _format_scalar(v)
             elif spec.get("vtype") == "literal":
                 c_value = str(spec["value"])
             else:
@@ -295,5 +337,5 @@ class Block(ABC):
         ]
 
         # Finally write the output to file
-        with open(filename, "w") as f:
+        with open(filename, "w", encoding="utf-8") as f:
             f.write(_format_c_code("\n".join(content_lines)))

@@ -2,136 +2,35 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Export utilities"""
 
+from shutil import which as _shutil_which
+from subprocess import run as _subprocess_run
+
 import numpy as np
-import subprocess
-import shutil
 
 # A mapping from NumPy data types to their C-language equivalents,
 # including the C type name and a Python format string specifier suitable
 # for printing a value of that type.
 
 _C_DTYPE_INFO = {
-    np.complex128: dict(ctype="complex double", fmt="CMPLX({:.17g}, {:.17g})"),
-    np.complex64: dict(ctype="complex float", fmt="CMPLXF({:.8f}f, {:.8f}f)"),
-    np.float32: dict(ctype="float", fmt="{:.8f}f"),
-    np.float64: dict(ctype="double", fmt="{:.17g}"),
-    np.int8: dict(ctype="int8_t", fmt="{}"),
-    np.uint8: dict(ctype="uint8_t", fmt="{}"),
-    np.int16: dict(ctype="int16_t", fmt="{}"),
-    np.uint16: dict(ctype="uint16_t", fmt="{}"),
-    np.int32: dict(ctype="int32_t", fmt="{}"),
-    np.uint32: dict(ctype="uint32_t", fmt="{}"),
-    np.int64: dict(ctype="int64_t", fmt="{}LL"),
-    np.uint64: dict(ctype="uint64_t", fmt="{}ULL"),
-    np.bool_: dict(ctype="bool", fmt="{}"),
+    np.complex128: {"ctype": "complex double", "fmt": "CMPLX({:.17e}, {:.17e})"},
+    np.complex64: {"ctype": "complex float", "fmt": "CMPLXF({:.8e}f, {:.8e}f)"},
+    np.float32: {"ctype": "float", "fmt": "{:.8e}f"},
+    np.float64: {"ctype": "double", "fmt": "{:.17e}"},
+    np.int8: {"ctype": "int8_t", "fmt": "{}"},
+    np.uint8: {"ctype": "uint8_t", "fmt": "{}"},
+    np.int16: {"ctype": "int16_t", "fmt": "{}"},
+    np.uint16: {"ctype": "uint16_t", "fmt": "{}"},
+    np.int32: {"ctype": "int32_t", "fmt": "{}"},
+    np.uint32: {"ctype": "uint32_t", "fmt": "{}"},
+    np.int64: {"ctype": "int64_t", "fmt": "{}LL"},
+    np.uint64: {"ctype": "uint64_t", "fmt": "{}ULL"},
+    np.bool_: {"ctype": "bool", "fmt": "{}"},
+    complex: {"ctype": "complex double", "fmt": "CMPLX({:.17e}, {:.17e})"},
+    float: {"ctype": "double", "fmt": "{:17g}"},
+    int: {"ctype": "int", "fmt": "{}"},
+    bool: {"ctype": "bool", "fmt": "{}"},
+    str: {"ctype": "char *", "fmt": '"{}"'},
 }
-
-
-def _dtype_info(arr: np.ndarray):
-    """
-    Retrieves C-language type and formatting information for a NumPy array.
-
-    This function serves as a bridge between NumPy's type system and the C
-    language, allowing for the automatic generation of C code that correctly
-    represents the data from a NumPy array.
-
-    Parameters
-    ----------
-    arr : numpy.ndarray
-        The input array whose data type will be inspected.
-
-    Returns
-    -------
-    dict
-        A dictionary containing the C type as a string (e.g., "int32_t",
-        "double") and a Python format specifier for printing values of
-        that type.
-
-    Raises
-    ------
-    TypeError
-        If the data type of the input array is not supported by the
-        `_C_DTYPE_INFO` mapping.
-    """
-    key = arr.dtype.type
-    if key not in _C_DTYPE_INFO:
-        raise TypeError(f"Unsupported ndarray dtype for C export: {arr.dtype}")
-    return _C_DTYPE_INFO[key]
-
-
-def format_scalar(val, fmt: str):
-    """
-    Formats a Python or NumPy scalar into a C99-compatible string literal.
-
-    This function intelligently converts various scalar types into their correct
-    C-language string representations, applying specific formatting rules for
-    floats, integers, booleans, and complex numbers to ensure syntactical
-    correctness.
-
-    - **Floats**: Formatted using the provided `fmt` string. Values with very
-      large or small magnitudes are automatically converted to scientific
-      notation for readability. A 'f' suffix is appended for `float` types.
-    - **Integers**: Converted to a standard decimal string representation. The
-      `fmt` string is used to append suffixes like 'LL' or 'ULL' for 64-bit types.
-    - **Booleans**: Converted to C's `true` or `false` keywords.
-    - **Complex**: Formatted using `fmt`, which should be a macro like
-      `CMPLXF(real, imag)` that is valid in C.
-
-    Parameters
-    ----------
-    val : object
-        The scalar value to be formatted (e.g., a Python int, float, bool, or a
-        NumPy numeric type).
-    fmt : str
-        The format string specifier to use, primarily for float and complex
-        types. This is typically sourced from the `_C_DTYPE_INFO` dictionary.
-
-    Returns
-    -------
-    str
-        A string containing the C-language literal representation of the value.
-
-    Examples
-    --------
-    >>> format_scalar(np.float32(12.34), "{:.8f}f")
-    '12.34000000f'
-
-    >>> format_scalar(np.float32(0.0000001), "{:.8f}f")
-    '1.00000000e-07f'
-
-    >>> format_scalar(np.int64(99), "{}LL")
-    '99LL'
-
-    >>> format_scalar(np.bool_(True), "{}")
-    'true'
-
-    >>> format_scalar(np.complex64(1+2j), "CMPLXF({:.8f}f, {:.8f}f)")
-    'CMPLXF(1.00000000f, 2.00000000f)'
-    """
-    # Ensure ints are printed as plain integers; floats via format spec
-    if isinstance(val, (np.floating, float, np.float32, np.float64)):
-        v = float(val)
-        # Use scientific when tiny/huge for readability
-        s = (
-            f"{v:.8e}"
-            if (abs(v) != 0 and (abs(v) < 1e-6 or abs(v) > 1e8))
-            else fmt.format(v)
-        )
-        # keep the 'f' suffix if fmt includes it (float32)
-        if fmt.endswith("f") and not s.endswith("f"):
-            if "e" in s or "E" in s:
-                # keep exponent formatting but add 'f' without breaking the token
-                # e.g., 1.23400000e-03 -> 1.23400000e-03f
-                s = s + "f"
-        return s
-    elif isinstance(val, (np.integer, int, np.bool_)):
-        if isinstance(val, np.bool_):
-            return "true" if bool(val) else "false"
-        return str(int(val))
-    elif isinstance(val, (np.complex64, np.complex128)):
-        return fmt.format(val.real, val.imag)
-    else:
-        return fmt.format(val)
 
 
 def format_c_code(code: str, style: str = "llvm") -> str:
@@ -150,45 +49,22 @@ def format_c_code(code: str, style: str = "llvm") -> str:
     str
         The formatted code string, or the original if `clang-format` is not found.
     """
-    if not shutil.which("clang-format"):
+    if not _shutil_which("clang-format"):
         print("Warning: clang-format not found. C code will not be formatted.")
         return code
 
-    result = subprocess.run(
+    result = _subprocess_run(
         ["clang-format", f"--style={style}"],
         input=code,
         capture_output=True,
         text=True,
+        check=False,
     )
 
     return result.stdout if result.returncode == 0 else code
 
 
-def _infer_float_kind(v) -> str:
-    """Infers the C-style floating-point type name from a Python value.
-
-    Parameters
-    ----------
-    v : object
-        The scalar value to inspect, which can be a Python float or a
-        NumPy float32/float64.
-
-    Returns
-    -------
-    str
-        The corresponding C-style type name, either 'float' or 'double'.
-    """
-    # Decide "float" vs "double" without exposing dtype tables.
-    if isinstance(v, np.float64):
-        return "double"
-    if isinstance(v, np.float32):
-        return "float"
-    # Python float defaults to double precision, but embedded often prefers float.
-    # Choose what you want as default; keeping "float" here.
-    return "float"
-
-
-def format_numeric_literal(v) -> str:
+def format_scalar(v) -> str:
     """
     Converts a numeric scalar into a C-style literal string.
 
@@ -214,36 +90,36 @@ def format_numeric_literal(v) -> str:
 
     Examples
     --------
-    >>> format_numeric_literal(True)
+    >>> format_scalar(True)
     'true'
-    >>> format_numeric_literal(123)
+    >>> format_scalar(123)
     '123'
-    >>> format_numeric_literal(np.float32(1.5))
+    >>> format_scalar(np.float32(1.5))
     '1.50000000f'
-    >>> format_numeric_literal(3.14159)
+    >>> format_scalar(3.14159)
     '3.14159000f'
     """
-    # Scalar literal for struct fields (not for #define macros).
-    if isinstance(v, (np.bool_, bool)):
-        return "true" if v else "false"
-    if isinstance(v, (np.integer, int)):
-        return str(int(v))
-    if isinstance(v, (float, np.floating)):
-        kind = _infer_float_kind(v)
-        if kind == "double":
-            fmt = _C_DTYPE_INFO[np.float64]["fmt"]  # e.g., "{:.17g}"
-        else:  # "float"
-            fmt = _C_DTYPE_INFO[np.float32]["fmt"]  # e.g., "{:.8f}f"
-        return format_scalar(float(v), fmt)
-    raise TypeError(f"Unsupported numeric literal type: {type(v)}")
+    # Get the format attributes
+    info = _C_DTYPE_INFO.get(type(v))
+
+    if info is None:
+        raise ValueError(f"Unsupported data type, {type(v)}")
+
+    fmt = info["fmt"]
+
+    if isinstance(v, (np.complex128, np.complex64, complex)):
+        return fmt.format(v.real, v.imag)
+
+    return fmt.format(v)
 
 
-def format_c_array(
+def format_c_array(  # pylint: disable=too-many-arguments
     arr: np.ndarray,
     *,
     static: bool = True,
     const: bool = False,
     align: int | None = None,
+    no_init: bool = False,
     name: str = "buf",
 ):
     """
@@ -264,6 +140,8 @@ def format_c_array(
     align : int, optional
         If provided, adds a memory alignment macro `SPARK_MEM_ALIGN(...)` to the
         declaration. Defaults to None.
+    no_init: bool, optional
+        If True, omits the initialization part of the declaration. Defaults to False.
     name : str, optional
         The variable name to use for the array in the C declaration, by
         default "buf".
@@ -284,42 +162,56 @@ def format_c_array(
     TypeError
         (Implicitly) If the array's dtype is not supported.
     """
-    info = _dtype_info(arr)
-    ctype = info["ctype"]
-    fmt = info["fmt"]
+    info = _C_DTYPE_INFO.get(arr.dtype.type)
+
+    if info is None:
+        raise ValueError("Invalid numeric type")
 
     decl_prefix = ""
-    align_attr = ""
 
     if static:
         decl_prefix = "static "
     if const:
         decl_prefix += "const "
+
     if align:
-        align_attr = f" SPARK_MEM_ALIGN({align})"
+        decl_prefix = f"SPARK_MEM_ALIGN({align}) " + decl_prefix
 
     dims = list(arr.shape)
     if arr.ndim == 0:
         dims = [1]
 
-    # Emit initializer flattened row-major but keep pretty printing per row for 2D
-    if arr.ndim <= 1:
-        values = ", ".join(format_scalar(v, fmt) for v in arr.ravel())
-        decl = f"{decl_prefix}{ctype}{align_attr} {name}[{arr.size}] = {{ {values} }};"
+    decl = ""
+
+    if no_init:
+        # Skip printing values since we're just printing the declaration
+        rows_decl = f"[{arr.shape[0]}]"
+        if arr.ndim == 2:
+            cols_decl = f"[{arr.shape[1]}]"
+        else:
+            cols_decl = ""
+        decl = f"{decl_prefix}{info['ctype']} {name}{rows_decl}{cols_decl};"
+    elif arr.ndim <= 1:
+        # Emit initializer flattened row-major but keep pretty printing per row for 2D
+        values = ", ".join(format_scalar(v) for v in arr.ravel())
+        decl = f"{decl_prefix}{info['ctype']} " f"{name}[{arr.size}] = {{ {values} }};"
     elif arr.ndim == 2:
         rows, cols = arr.shape
         row_strs = []
         for r in range(rows):
-            vals = ", ".join(format_scalar(v, fmt) for v in arr[r])
+            vals = ", ".join(format_scalar(v) for v in arr[r])
             row_strs.append(f"{{ {vals} }}")
         values = ",\n  ".join(row_strs)
-        decl = f"{decl_prefix}{ctype}{align_attr} {name}[{rows}][{cols}] = {{\n  {values}\n}};"
+        decl = (
+            f"{decl_prefix}{info['ctype']} "
+            f"{name}[{rows}][{cols}] = {{\n  {values}\n}};"
+        )
     else:
         raise ValueError(
             f"Only 1D/2D arrays supported in generator; got ndim={arr.ndim}"
         )
 
-    return decl, ctype, dims
+    return decl, info["ctype"], dims
 
 
 def ctype_for_scalar(v):
@@ -346,15 +238,10 @@ def ctype_for_scalar(v):
     TypeError
         If the type of the input value is not a supported scalar type.
     """
-    if isinstance(v, (np.float32, np.float16)):
-        return "float"
-    if isinstance(v, (float, np.floating)):
-        return "double"
-    if isinstance(v, (np.bool_, bool)):
-        return "bool"
-    if isinstance(v, (np.integer, int)):
-        return "int32_t"
-    raise TypeError(f"Unsupported scalar buffer type: {type(v)}")
+    info = _C_DTYPE_INFO.get(type(v))
+    if info is None:
+        raise TypeError(f"Unsupported scalar data type: {type(v)}")
+    return info["ctype"]
 
 
 def format_c_scalar_decl(name: str, v, is_const: bool) -> str:
@@ -381,14 +268,7 @@ def format_c_scalar_decl(name: str, v, is_const: bool) -> str:
     """
     ctype = ctype_for_scalar(v)
     qual = "static const " if is_const else "static "
-    lit = format_scalar(
-        v,
-        (
-            _C_DTYPE_INFO[np.float32]["fmt"]
-            if isinstance(v, (float, np.floating))
-            else "{}"
-        ),
-    )
+    lit = format_scalar(v)
     return f"{qual}{ctype} {name} = {lit};"
 
 
